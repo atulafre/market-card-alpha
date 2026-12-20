@@ -1,0 +1,45 @@
+<!doctype html><html><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Private preview</title><body style="background:#071323;color:white;font:18px system-ui;text-align:center;padding:24vh 1rem"><p id="state">Open your invitation link to view this preview.</p><script>
+(async()=>{
+const params=new URLSearchParams(location.hash.slice(1)),k=params.get('k')
+if(!k)return
+params.delete('k')
+history.replaceState(null,'',location.pathname+(params.size?'#'+params.toString():''))
+const state=document.getElementById('state')
+const fresh=async()=>{
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000)
+ try{
+ const response=await fetch('card.bin?fresh='+crypto.getRandomValues(new Uint32Array(4)).join('-'),{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal:controller.signal})
+ if(!response.ok)throw Error()
+ return new Uint8Array(await response.arrayBuffer())
+ }finally{clearTimeout(timer)}
+}
+try{
+ state.textContent='Checking the latest edition…'
+ const key=await crypto.subtle.importKey('raw',Uint8Array.from(atob(k.replace(/-/g,'+').replace(/_/g,'/')),x=>x.charCodeAt(0)),'AES-GCM',false,['decrypt'])
+ const decrypt=async b=>new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12)},key,b.slice(12)))
+ const first=await decrypt(await fresh())
+ document.open();document.write(first);document.close()
+ let count=0
+ function hide(){count++;document.documentElement.style.visibility='hidden'}
+ async function resume(){
+  hide()
+  const id=count
+  try{
+   const latest=await decrypt(await fresh())
+   if(id!==count)return
+   if(latest!==first){params.set('k',k);location.replace(location.pathname+'?refresh='+Date.now()+'#'+params.toString());return}
+   document.documentElement.style.visibility=''
+  }catch{
+   if(id!==count)return
+   document.body.textContent='Unable to refresh. Reopen the invitation when connected.'
+   document.body.style.padding='20vh 20px'
+   document.documentElement.style.visibility=''
+  }
+ }
+ document.addEventListener('visibilitychange',()=>document.hidden?hide():resume())
+ window.addEventListener('pagehide',hide)
+ window.addEventListener('pageshow',e=>{if(e.persisted)resume()})
+ if(document.hidden)hide()
+}catch{state.textContent='Unable to load the current edition. Check your connection and reopen the invitation.'}
+})()
+</script></body></html>
